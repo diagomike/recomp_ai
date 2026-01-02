@@ -1,0 +1,27 @@
+1
+00:00:01,000 --> 00:00:05,000
+Artificial intelligence is transforming the world.
+
+2
+00:00:05,500 --> 00:00:10,000
+Machine learning models can learn from data.
+
+3
+00:00:10,500 --> 00:00:15,000
+Deep learning is a subset of machine learning using neural networks.
+
+4
+00:00:20,000 --> 00:00:25,000
+Now, let's talk about cooking pasta.
+
+5
+00:00:25,500 --> 00:00:30,000
+First, boil a large pot of water.
+
+6
+00:00:30,500 --> 00:00:35,000
+Add salt to the water once it boils.
+
+7
+00:00:35,500 --> 00:00:40,000
+Meanwhile, back to technology. Computers are fast.

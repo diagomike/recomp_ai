@@ -1,0 +1,9 @@
+sentence-transformers
+pysrt
+faiss-cpu
+rank_bm25
+typer
+tqdm
+numpy
+scikit-learn
+pytest
