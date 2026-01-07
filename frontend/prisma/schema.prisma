@@ -1,0 +1,222 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mongodb"
+  url      = env("DATABASE_URL")
+}
+
+// -----------------------------------------------------------------------------
+// 1. User & Personalization Layer
+// -----------------------------------------------------------------------------
+
+model User {
+  id            String   @id @default(auto()) @map("_id") @db.ObjectId
+  email         String   @unique
+  name          String?
+  createdAt     DateTime @default(now())
+
+  interestClusters InterestCluster[]
+  interactions     UserInteraction[]
+  createdSequences Sequence[]        @relation("CreatedBy")
+}
+
+type InterestCluster {
+  label     String   
+  embedding Float[]  
+  weight    Float    
+}
+
+model UserInteraction {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String   @db.ObjectId
+  user      User     @relation(fields: [userId], references: [id])
+  
+  sequenceId String? @db.ObjectId
+  sequence   Sequence? @relation(fields: [sequenceId], references: [id])
+  
+  type      InteractionType
+  duration  Int?            
+  timestamp DateTime        @default(now())
+}
+
+enum InteractionType {
+  VIEW
+  LIKE
+  COMMENT
+  SHARE
+  SKIP
+  EDIT_COPY
+}
+
+// -----------------------------------------------------------------------------
+// 2. Raw Data Layer (The Content)
+// -----------------------------------------------------------------------------
+
+model SubtitleTrack {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  filename    String
+  uploadedAt  DateTime @default(now())
+  contentHash String   @unique 
+
+  mediaSource MediaSource
+
+  // Status flags to know if we need to call Python
+  transcriptionStatus JobStatus @default(PENDING)
+  faceTrackingStatus  JobStatus @default(PENDING)
+
+  // EMBEDDED SEGMENTS (WhisperX Output)
+  // Optimization: Embedded document list for speed
+  segments    SegmentInstance[]
+
+  // FACE TRACKING DATA
+  faceTrackingId String? @unique @db.ObjectId
+  faceTracking   FaceTrackingData? @relation(fields: [faceTrackingId], references: [id])
+
+  clips       VirtualClip[]
+}
+
+type MediaSource {
+  type MediaType 
+  url  String?   
+  path String?   
+}
+
+enum MediaType {
+  YOUTUBE
+  LOCAL_FILE
+  REMOTE_URL
+}
+
+enum JobStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+type SegmentInstance {
+  uid        String 
+  // Reference to the Dictionary Item
+  textRefId  String @db.ObjectId 
+  startTime  Int 
+  endTime    Int 
+  // Optional embedding per segment instance if contextual difference matters
+  // but usually we rely on TextDictionary embedding or Clip embedding
+}
+
+// -----------------------------------------------------------------------------
+// 3. AI Analysis Data
+// -----------------------------------------------------------------------------
+
+model FaceTrackingData {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  trackId   String   @unique @db.ObjectId
+  
+  detectedFaces DetectedFace[]
+  timeline      FaceTimelineEvent[] 
+  
+  track         SubtitleTrack?
+}
+
+type DetectedFace {
+  faceId    String  // "face_1"
+  label     String? // "Tom Cruise"
+  embedding Float[] 
+}
+
+type FaceTimelineEvent {
+  timestamp   Int // ms
+  visibleFaces FaceBoundingBox[]
+}
+
+type FaceBoundingBox {
+  faceId String
+  x      Float 
+  y      Float
+  w      Float
+  h      Float
+}
+
+// -----------------------------------------------------------------------------
+// 4. Job Queue
+// -----------------------------------------------------------------------------
+
+model ProcessingJob {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  type      JobType
+  status    JobStatus @default(PENDING)
+  
+  inputDetails  Json? 
+  outputDetails Json? 
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+enum JobType {
+  TRANSCRIPTION_WHISPER
+  FACE_TRACKING
+  VIDEO_RENDER_FFMPEG
+}
+
+// -----------------------------------------------------------------------------
+// 5. Abstraction & Sequencing Layer
+// -----------------------------------------------------------------------------
+
+model TextDictionary {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  content   String   @unique 
+  embedding Float[]
+  globalUsageCount Int @default(1)
+}
+
+model VirtualClip {
+  id         String @id @default(auto()) @map("_id") @db.ObjectId
+  label      String?
+  trackId    String        @db.ObjectId
+  track      SubtitleTrack @relation(fields: [trackId], references: [id])
+  rangeStart Int 
+  rangeEnd   Int
+  embedding  Float[]
+  nodes      SequenceNode[]
+}
+
+model Sequence {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  title       String
+  isPublic    Boolean  @default(false)
+  
+  creatorId   String   @db.ObjectId
+  creator     User     @relation("CreatedBy", fields: [creatorId], references: [id])
+
+  forkedFromId String? @db.ObjectId
+  forkedFrom   Sequence? @relation("SequenceVersions", fields: [forkedFromId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  versions     Sequence[] @relation("SequenceVersions")
+
+  embedding         Float[]   
+  signatureKeywords String[]  
+
+  parentNodes SequenceNode[] @relation("NestedSequence")
+  children    SequenceNode[] @relation("SequenceContent")
+  
+  interactions UserInteraction[]
+}
+
+model SequenceNode {
+  id          String @id @default(auto()) @map("_id") @db.ObjectId
+  sequenceId  String   @db.ObjectId
+  sequence    Sequence @relation("SequenceContent", fields: [sequenceId], references: [id])
+  type        NodeType
+  clipId      String?      @db.ObjectId
+  clip        VirtualClip? @relation(fields: [clipId], references: [id])
+  nestedSeqId String?    @db.ObjectId
+  nestedSeq   Sequence?  @relation("NestedSequence", fields: [nestedSeqId], references: [id])
+  rank        String 
+}
+
+enum NodeType {
+  CLIP
+  SEQUENCE
+}
